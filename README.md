@@ -63,3 +63,17 @@ TachiyomiSY: https://github.com/null2264/yokai/
 
 仍必须留在 sed 里的部分：Kotlin 源码行为改动、`AndroidManifest.xml`、
 `strings.xml` 已有条目、`buildSrc` 内部代码。
+
+
+## 脚本分工（哪些已经交给 init.d）
+
+| 脚本 | 现状 |
+|---|---|
+| `ci-sh/append-Legado-lib.sh` | 已删除；include / implementation / minifyEnabled / proguard 全部由 `10-include-legado` 完成 |
+| `self-sh/000-test.sh` | 已删除；`formatKotlin` 由 `40-format-kotlin-off` 直接禁任务，不再靠删源码 |
+| `ci-sh/write-signing-conf.sh` | 移到 `data/legacy/`；签名由 `20-signing` 用 AGP API 完成 |
+| `ci-sh/replace-Legado-lib-version.sh` | 移到 `data/legacy/`；它被 `grep kotlinx.bundles.coroutines` 守门，从未执行，真正生效的是 `self-sh/002` |
+| `ci-sh/set-gradle-configuration-cache.sh` | 已删除；它靠 `find buildSrc/src -name Commands.kt` 定位改造点，上游 buildSrc 里没有这个文件，循环体从未执行（configuration-cache 也从未真正开启） |
+| `ci-sh/remove-gms.sh` / `remove-firebase.sh` | 保留（必须改上游源码与清单）；"依赖不许进图"已由 `00-exclude-google` 兜底（实测已排除 gms / firebase / com.google.gms 三个组） |
+
+`data/legacy/` 下的脚本只作历史参考，工作流不再调用。

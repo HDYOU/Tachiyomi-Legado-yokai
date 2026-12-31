@@ -218,7 +218,8 @@ jobs:
 
       - name: Remove Firebase
         run: |
-          # sh tmp_currnet_repo/data/ci-sh/remove-firebase.sh
+          # firebase 依赖已由 data/init-d/00-exclude-google.init.gradle 在依赖图层面排除;
+          # 这里只保留源码/manifest 的清理(脚本目前未启用)
           files_list=("build.gradle.kts" "CONTRIBUTING.md" 
               "app/src/main/java/exh/log/CrashlyticsPrinter.kt" 
               "gradle/sy.versions.toml" 
@@ -263,13 +264,13 @@ jobs:
           # cp -f repo/test.jks app/
           # 已改由 data/init-d/10-include-legado.init.gradle 完成
           # （include / implementation / minifyEnabled / proguard 四件事）
-          # sh tmp_currnet_repo/data/ci-sh/append-Legado-lib.sh
+          # 该脚本已删除, 全部职责由 data/init-d/10-include-legado.init.gradle 完成
 
       - name: Write Signing Configs
         run: |
           cp -f tmp_currnet_repo/12345678.jks  app/
           # 已改由 data/init-d/20-signing.init.gradle 用 AGP API 创建签名配置
-          # sh tmp_currnet_repo/data/ci-sh/write-signing-conf.sh
+          # 该脚本已移到 data/legacy/, 签名由 data/init-d/20-signing.init.gradle 完成
 
       - name: Set build dependences
         run: |
@@ -390,9 +391,10 @@ jobs:
           mkdir -p ~/.gradle/
           cp tmp_currnet_repo/data/conf/ci-gradle.properties ~/.gradle/gradle.properties
 
-      - name: Update Tachiyomi-Legado lib version
-        run: |
-          sh tmp_currnet_repo/data/ci-sh/replace-Legado-lib-version.sh
+      # Update Tachiyomi-Legado lib version 步骤已移除：
+      # 该脚本用 `grep kotlinx.bundles.coroutines app/build.gradle.kts` 守门，
+      # 上游一直包含该字符串，所以从未执行；真正生效的是 data/self-sh/002-replace-Legado-lib-version.sh
+      # （由 Run Self Script 统一执行）。脚本已移到 data/legacy/ 备查。
 
       - name: Update AppUpdateChecker
         shell: bash
@@ -403,9 +405,12 @@ jobs:
               sed -i s"#${{ env.CLONE_REPOSITORY }}#${{ github.repository }}#"g   $file_path
           done
 
-      - name: Set Gradle configuration-cache
-        run: |
-          sh tmp_currnet_repo/data/ci-sh/set-gradle-configuration-cache.sh
+      # Set Gradle configuration-cache 步骤已移除：
+      # 该脚本靠 `find buildSrc/src -name Commands.kt` 定位改造点，但上游 null2264/yokai
+      # 的 buildSrc 里没有任何 Commands.kt（实测 tree 只有 AndroidConfig.kt /
+      # LocalesConfigPlugin.kt / yokai.android.application.compose.gradle.kts），
+      # 所以循环体从未执行，configuration-cache 也从未真正开启
+      # （ci-gradle.properties 里那行一直是注释）。想开配置缓存需先解决插件兼容性，不在这里顺手打开。
 
       - name: Run Self Script
         run: |
