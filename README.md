@@ -83,8 +83,9 @@ TachiyomiSY: https://github.com/null2264/yokai/
 
 ## 构建日志与耗时
 
-`Build app` 用 `--console=plain --info --stacktrace --profile` 跑：
+`Build app` 默认用 `--console=plain --stacktrace --profile` 跑；`--info` 需手动开：
+在 Actions 页面 `Run workflow` 时勾选 `debug_logs`。
 
-- `--info`：完整任务生命周期日志（含依赖解析、缓存命中、每个任务开始/结束）
+- `--info`（可选，勾 `debug_logs` 才加）：完整任务生命周期日志（依赖解析、缓存命中、每个任务开始/结束）。它会日志体积翻 2.4 倍、同一份代码多花 1~4 分钟，所以默认关闭
 - `70-task-timing.init.gradle`：把耗时 ≥50ms 的任务直接打成 `[task-time] :app:xxx 1234ms`，失败任务无论多快都打，末尾再打一行 `[task-time] build OK/FAILED`
 - `--profile`：生成 `build/reports/profile` HTML 报告（含任务耗时排序），由 `Upload gradle profile` 步骤上传成 artifact，保留 3 天

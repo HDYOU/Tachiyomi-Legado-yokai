@@ -8,6 +8,11 @@ on:
         description: 'SSH connection to Actions'
         required: false
         default: 'false'
+      debug_logs:
+        description: '输出 Gradle --info 详细日志（日志体积约 2.4 倍、构建会变慢，排障时用）'
+        required: false
+        type: boolean
+        default: false
   watch:
     types: [ started ]
   push:
@@ -428,6 +433,9 @@ jobs:
         env:
           # 交给 data/init-d/30-r8-off.init.gradle 使用，保持与原 is_remove_r8 开关一致
           IS_REMOVE_R8: ${{ env.is_remove_r8 }}
+          # 只有手动触发并勾选 debug_logs 时才加 --info：
+          # --info 会让日志从 4.7MB 涨到 11.2MB，实测同一份代码会多花 1~4 分钟。
+          GRADLE_LOG_FLAGS: ${{ inputs.debug_logs && '--info' || '' }}
         run: |
           # --exclude-task :buildSrc:checkKotlinGradlePluginConfigurationErrors \
           # --exclude-task checkKotlinGradlePluginConfigurationErrors \
@@ -435,7 +443,7 @@ jobs:
           # --exclude-task checkStandardReleaseAarMetadata  \
           # --warning-mode all  \
           ./gradlew assembleStandardNightly -x test --build-cache --parallel --no-daemon \
-            --console=plain --info --stacktrace --profile
+            --console=plain --stacktrace --profile $GRADLE_LOG_FLAGS
 
       # - name: Set Sign Key
       #   run: |
