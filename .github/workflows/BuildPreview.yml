@@ -24,6 +24,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true  # true false
 
+# 显式声明 GITHUB_TOKEN 权限：一旦写了 permissions，未列出的权限一律降为 none
+permissions:
+  contents: write   # 创建 release / 打 tag / 上传 apk
+  actions: write    # 末尾清理旧 workflow run
+
 env:
   package_name: eu.kanade.tachiyomi.sy
   
@@ -112,10 +117,10 @@ jobs:
 
       - name: Chmod Script
         run: |
-          chmod 777 gradlew
+          chmod +x gradlew
           ls -l tmp_currnet_repo
-          chmod 777 tmp_currnet_repo/data/ci-sh/*.sh
-          chmod 777 tmp_currnet_repo/data/self-sh/*.sh
+          chmod +x tmp_currnet_repo/data/ci-sh/*.sh
+          chmod +x tmp_currnet_repo/data/self-sh/*.sh
 
       # 把 data/init-d/*.init.gradle 装进 Gradle 用户目录，由 Gradle 自己加载
       # 一个脚本一个 init 文件；对应的 sed 步骤已在下面注释掉（见各自注释）
