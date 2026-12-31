@@ -71,11 +71,6 @@ jobs:
               exit 1
           fi
 
-      - name: Setup Android SDK
-        run: |
-          # 后台运行
-          nohup ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "build-tools;29.0.3" > ~/out.txt 2>&1 &
-
       - name: Get Env Info
         run: |
           free -h
@@ -112,6 +107,47 @@ jobs:
         with:
           repository: "${{ env.CLONE_REPOSITORY }}"
           fetch-depth: 0
+
+      # 工具链版本不再写死：一律从上游仓库自己的 CI / 构建脚本里读，
+      # 读不到就直接失败（不做兜底），避免"用旧版本悄悄构建"。
+      - name: Detect upstream versions
+        run: |
+          set -e
+          wf=".github/workflows"
+
+          # build-tools: 上游 CI 里 sdkmanager "build-tools;X"
+          build_tools=$(grep -hoE 'build-tools;[0-9][0-9.]*' $wf/*.yml 2>/dev/null | head -n1 | cut -d';' -f2 || true)
+
+          # JDK: 上游 CI 里 java: 21 / java-version: 21
+          jdk_version=$(grep -hoE '(java-version|java)[[:space:]]*:[[:space:]]*[0-9][0-9.]*' $wf/*.yml 2>/dev/null | head -n1 | sed -E 's/.*:[[:space:]]*//' || true)
+          java_distro=$(grep -hoE 'distro[[:space:]]*:[[:space:]]*[a-z-]+' $wf/*.yml 2>/dev/null | head -n1 | sed -E 's/.*:[[:space:]]*//' || true)
+
+          # 版本名: 上游 app/build.gradle.kts 里的 val _versionName = "x.y.z"
+          app_version=$(grep -hoE 'val _versionName[[:space:]]*=[[:space:]]*"[^"]+"' app/build.gradle.kts 2>/dev/null | head -n1 | sed -E 's/.*"([^"]+)"/\1/' || true)
+
+          if [ -z "$build_tools" ]; then
+            echo "::error::未能从上游 $wf/*.yml 解析出 build-tools 版本"
+            exit 1
+          fi
+          if [ -z "$jdk_version" ]; then
+            echo "::error::未能从上游 $wf/*.yml 解析出 JDK 版本"
+            exit 1
+          fi
+          if [ -z "$app_version" ]; then
+            echo "::warning::未能从上游 app/build.gradle.kts 解析出 _versionName，APK 名只用 tag 号"
+          fi
+
+          echo "BUILD_TOOLS_VERSION=$build_tools" >> $GITHUB_ENV
+          echo "JDK_VERSION=$jdk_version" >> $GITHUB_ENV
+          echo "JAVA_DISTRO=$java_distro" >> $GITHUB_ENV
+          echo "UPSTREAM_VERSION_NAME=$app_version" >> $GITHUB_ENV
+          echo "upstream: build-tools=$build_tools jdk=$jdk_version distro=$java_distro version=$app_version"
+
+      - name: Setup Android SDK
+        run: |
+          # 版本来自上一步解析的上游 CI，后台安装，和后面的步骤并行
+          nohup ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "build-tools;${{ env.BUILD_TOOLS_VERSION }}" > ~/out.txt 2>&1 &
+          echo "installing build-tools;${{ env.BUILD_TOOLS_VERSION }} in background"
           
       - name: Fetch Repository
         run: |
@@ -247,8 +283,8 @@ jobs:
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
-          java-version: 21
-          distribution: temurin
+          java-version: ${{ env.JDK_VERSION }}
+          distribution: ${{ env.JAVA_DISTRO }}
 
       - name: Set up gradle
         uses: gradle/actions/setup-gradle@v3
@@ -404,24 +440,35 @@ jobs:
         run: |
           set -e
 
-          mv app/build/outputs/apk/*/*/*-universal-*.apk ${{ env.APP_NAME }}-${{ env.run_number }}.apk
-          sha=`sha256sum ${{ env.APP_NAME }}-${{ env.run_number }}.apk | awk '{ print $1 }'`
+          # 产物名带上游版本号: APP_NAME-<上游 _versionName>.<tag 号>.apk
+          # 例: Yokai-1.10.3.6437.apk（旧的是 Yokai-r6437.apk，看不出是什么版本）
+          tag_num="${run_number#r}"
+          if [ -n "$UPSTREAM_VERSION_NAME" ]; then
+            suffix="${UPSTREAM_VERSION_NAME}.${tag_num}"
+          else
+            suffix="${tag_num}"
+          fi
+          echo "APK_SUFFIX=$suffix" >> $GITHUB_ENV
+          echo "apk suffix: $suffix"
+
+          mv app/build/outputs/apk/*/*/*-universal-*.apk ${APP_NAME}-${suffix}.apk
+          sha=`sha256sum ${APP_NAME}-${suffix}.apk | awk '{ print $1 }'`
           echo "APK_UNIVERSAL_SHA=$sha" >> $GITHUB_ENV
 
-          cp app/build/outputs/apk/*/*/*-arm64-v8a-*.apk ${{ env.APP_NAME }}-arm64-v8a-${{ env.run_number }}.apk
-          sha=`sha256sum ${{ env.APP_NAME }}-arm64-v8a-${{ env.run_number }}.apk | awk '{ print $1 }'`
+          cp app/build/outputs/apk/*/*/*-arm64-v8a-*.apk ${APP_NAME}-arm64-v8a-${suffix}.apk
+          sha=`sha256sum ${APP_NAME}-arm64-v8a-${suffix}.apk | awk '{ print $1 }'`
           echo "APK_ARM64_V8A_SHA=$sha" >> $GITHUB_ENV
 
-          cp app/build/outputs/apk/*/*/*-armeabi-v7a-*.apk ${{ env.APP_NAME }}-armeabi-v7a-${{ env.run_number }}.apk
-          sha=`sha256sum ${{ env.APP_NAME }}-armeabi-v7a-${{ env.run_number }}.apk | awk '{ print $1 }'`
+          cp app/build/outputs/apk/*/*/*-armeabi-v7a-*.apk ${APP_NAME}-armeabi-v7a-${suffix}.apk
+          sha=`sha256sum ${APP_NAME}-armeabi-v7a-${suffix}.apk | awk '{ print $1 }'`
           echo "APK_ARMEABI_V7A_SHA=$sha" >> $GITHUB_ENV
 
-          cp app/build/outputs/apk/*/*/*-x86-*.apk ${{ env.APP_NAME }}-x86-${{ env.run_number }}.apk
-          sha=`sha256sum ${{ env.APP_NAME }}-x86-${{ env.run_number }}.apk | awk '{ print $1 }'`
+          cp app/build/outputs/apk/*/*/*-x86-*.apk ${APP_NAME}-x86-${suffix}.apk
+          sha=`sha256sum ${APP_NAME}-x86-${suffix}.apk | awk '{ print $1 }'`
           echo "APK_X86_SHA=$sha" >> $GITHUB_ENV
-          
-          cp app/build/outputs/apk/*/*/*-x86_64-*.apk ${{ env.APP_NAME }}-x86_64-${{ env.run_number }}.apk
-          sha=`sha256sum ${{ env.APP_NAME }}-x86_64-${{ env.run_number }}.apk | awk '{ print $1 }'`
+
+          cp app/build/outputs/apk/*/*/*-x86_64-*.apk ${APP_NAME}-x86_64-${suffix}.apk
+          sha=`sha256sum ${APP_NAME}-x86_64-${suffix}.apk | awk '{ print $1 }'`
           echo "APK_X86_64_SHA=$sha" >> $GITHUB_ENV
 
       - name: Create release
@@ -448,11 +495,11 @@ jobs:
             | x86 | ${{ env.APK_X86_SHA }} |
             | x86_64 | ${{ env.APK_X86_64_SHA }} |
           files: |
-            ${{ env.APP_NAME }}-${{ env.run_number }}.apk
-            ${{ env.APP_NAME }}-arm64-v8a-${{ env.run_number }}.apk
-            ${{ env.APP_NAME }}-armeabi-v7a-${{ env.run_number }}.apk
-            ${{ env.APP_NAME }}-x86-${{ env.run_number }}.apk
-            ${{ env.APP_NAME }}-x86_64-${{ env.run_number }}.apk
+            ${{ env.APP_NAME }}-${{ env.APK_SUFFIX }}.apk
+            ${{ env.APP_NAME }}-arm64-v8a-${{ env.APK_SUFFIX }}.apk
+            ${{ env.APP_NAME }}-armeabi-v7a-${{ env.APK_SUFFIX }}.apk
+            ${{ env.APP_NAME }}-x86-${{ env.APK_SUFFIX }}.apk
+            ${{ env.APP_NAME }}-x86_64-${{ env.APK_SUFFIX }}.apk
           draft: false
           prerelease: false
         env:

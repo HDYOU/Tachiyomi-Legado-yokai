@@ -11,6 +11,14 @@ TachiyomiSY: https://github.com/null2264/yokai/
 ## actions secrets variables
 - MY_TOKEN: 
 
+## 工具链版本与产物命名
+
+- `build-tools` / JDK / Java 发行版 一律从上游仓库自己的 CI 解析（`Detect upstream versions` 步骤）：
+  `build-tools;X` 取自上游 `.github/workflows/*.yml`，JDK 取自 `java: X` / `distro: X`。
+  解析不到直接失败，不保留写死的兜底版本。
+- APK 版本名取自上游 `app/build.gradle.kts` 的 `val _versionName`，
+  产物命名为 `APP_NAME-<versionName>.<tag号>.apk`，例如 `Yokai-1.10.3.6437.apk`。
+
 ## gradle init scripts
 
 `data/init-d/*.init.gradle` 会在构建前由 `Install Gradle Init Scripts` 步骤
