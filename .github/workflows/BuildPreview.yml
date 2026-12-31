@@ -116,7 +116,20 @@ jobs:
           ls -l tmp_currnet_repo
           chmod 777 tmp_currnet_repo/data/ci-sh/*.sh
           chmod 777 tmp_currnet_repo/data/self-sh/*.sh
-               
+
+      # 把 data/init-d/*.init.gradle 装进 Gradle 用户目录，由 Gradle 自己加载
+      # 一个脚本一个 init 文件；对应的 sed 步骤已在下面注释掉（见各自注释）
+      # 注意: 这个 step 必须是独立 shell（前面脚本里 export HOME=... 会污染 $HOME）
+      - name: Install Gradle Init Scripts
+        run: |
+          set -e
+          GH="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$GH/init.d"
+          rm -f "$GH/init.d"/*.init.gradle
+          cp -f tmp_currnet_repo/data/init-d/*.init.gradle "$GH/init.d/"
+          echo "install to: $GH/init.d"
+          ls -l "$GH/init.d"
+
       
       - name: Update Downloader Concurrency Num To 20
         run: |
@@ -192,13 +205,15 @@ jobs:
           ls -lh .
           cp -rf repo/mangaLegado .
           # cp -f repo/test.jks app/
-          sh tmp_currnet_repo/data/ci-sh/append-Legado-lib.sh
-
+          # 已改由 data/init-d/10-include-legado.init.gradle 完成
+          # （include / implementation / minifyEnabled / proguard 四件事）
+          # sh tmp_currnet_repo/data/ci-sh/append-Legado-lib.sh
 
       - name: Write Signing Configs
         run: |
           cp -f tmp_currnet_repo/12345678.jks  app/
-          sh tmp_currnet_repo/data/ci-sh/write-signing-conf.sh
+          # 已改由 data/init-d/20-signing.init.gradle 用 AGP API 创建签名配置
+          # sh tmp_currnet_repo/data/ci-sh/write-signing-conf.sh
 
       - name: Set build dependences
         run: |
@@ -206,7 +221,8 @@ jobs:
     
           
       - name: Remove R8
-        if: env.is_remove_r8 == 'true' && !cancelled()
+        # 已改由 data/init-d/30-r8-off.init.gradle 处理（读 IS_REMOVE_R8 环境变量）
+        if: false
         run: |
           test -f app/build.gradle.kts && sed -i 's/isShrinkResources = true/isShrinkResources = false/g' app/build.gradle.kts
           test -f app/build.gradle.kts && sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/g' app/build.gradle.kts
@@ -342,6 +358,9 @@ jobs:
           cat app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
 
       - name: Build app
+        env:
+          # 交给 data/init-d/30-r8-off.init.gradle 使用，保持与原 is_remove_r8 开关一致
+          IS_REMOVE_R8: ${{ env.is_remove_r8 }}
         run: |
           # --exclude-task :buildSrc:checkKotlinGradlePluginConfigurationErrors \
           # --exclude-task checkKotlinGradlePluginConfigurationErrors \

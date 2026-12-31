@@ -1,0 +1,93 @@
+// data/init-d/50-legado-version-align.init.gradle
+//
+// 替代: data/ci-sh/replace-Legado-lib-version.sh 与 data/self-sh/002-replace-Legado-lib-version.sh
+//       中"写死版本号"的部分(不是"改别名"的部分, 见下)
+//
+// 背景: mangaLegado 的依赖是 compileOnly —— 编译期看到的类由 app 运行时提供。
+// 因此 compileOnly 的版本必须等于 app 实际打包的版本, 否则会出现
+// "编译通过、运行时 NoSuchMethodError"。
+// 原来靠 sed 把版本写成 1.9.10 / 2.0.20 / 1.6.1 之类, 与 yokai 实际版本脱节,
+// 这里改成从 yokai 自己的版本目录(libs / androidx / kotlinx)读版本并强制对齐。
+//
+// 能力边界: 本文件只能改"版本", 改不了"别名不存在"
+//   libs.bundles.js.engine / libs.okhttp.core / androidx.bundles.lifecycle
+// 这类配置期就解析失败的引用, 仍需 002 里的改名, 或另建 catalog。
+//
+// 实现细节: Settings 上取不到 VersionCatalogsExtension(实测 Gradle 8.2 为 null),
+// 项目上可以取到, 所以读取放在目标模块的 afterEvaluate 里做一次。
+//
+// 开关: LEGADO_INIT_VERSION_ALIGN=false 可禁用
+//       LEGADO_ALIGN_PROJECT 指定生效的模块路径, 默认 :mangaLegado
+
+def enabled = System.getenv('LEGADO_INIT_VERSION_ALIGN') != 'false'
+def targetPath = System.getenv('LEGADO_ALIGN_PROJECT') ?: ':mangaLegado'
+
+// 左: mangaLegado 里出现的坐标        右: [目录名, 别名]
+def WANT = [
+        'com.google.android.material:material'          : ['libs', 'material'],
+        'androidx.core:core-ktx'                        : ['androidx', 'core'],
+        'androidx.appcompat:appcompat'                  : ['androidx', 'appcompat'],
+        'androidx.activity:activity-ktx'                : ['androidx', 'activity'],
+        'androidx.preference:preference-ktx'            : ['androidx', 'preference'],
+        'androidx.constraintlayout:constraintlayout'    : ['androidx', 'layout-constraint'],
+        'androidx.swiperefreshlayout:swiperefreshlayout': ['androidx', 'layout-swiperefresh'],
+        'androidx.webkit:webkit'                        : ['androidx', 'webkit'],
+        'androidx.lifecycle:lifecycle-common'           : ['androidx', 'lifecycle-common'],
+        'androidx.lifecycle:lifecycle-runtime-ktx'      : ['androidx', 'lifecycle-runtime'],
+        'androidx.lifecycle:lifecycle-process'          : ['androidx', 'lifecycle-process'],
+        'com.squareup.okhttp3:okhttp'                   : ['libs', 'okhttp'],
+        'org.jsoup:jsoup'                               : ['libs', 'jsoup'],
+        'io.reactivex:rxjava'                           : ['libs', 'rxjava'],
+        'app.cash.quickjs:quickjs-android'              : ['libs', 'quickjs-android'],
+        'org.jetbrains.kotlin:kotlin-reflect'           : ['kotlinx', 'kotlin'],
+]
+
+// 只放 String, 保证 configuration cache 可序列化
+def pinned = [:]
+def loaded = false
+
+def loadPinned = { p ->
+    if (loaded) { return }
+    loaded = true
+    def e = p.extensions.findByType(org.gradle.api.artifacts.VersionCatalogsExtension)
+    if (e == null) {
+        println '[legado-init] 50-align: 取不到版本目录扩展, 跳过对齐'
+        return
+    }
+    WANT.each { coord, ref ->
+        if (!e.catalogNames.contains(ref[0])) { return }
+        def cat = e.named(ref[0])
+        String v = null
+        def lib = cat.findLibrary(ref[1])
+        if (lib.present) { v = lib.get().get().version }
+        if (!v) {
+            def ver = cat.findVersion(ref[1])
+            if (ver.present) { v = ver.get().requiredVersion }
+        }
+        if (v) { pinned[coord] = v }
+    }
+    println "[legado-init] 50-align: pinned=$pinned"
+    def miss = WANT.keySet().findAll { !pinned.containsKey(it) }
+    if (!miss.isEmpty()) {
+        println "[legado-init] 50-align: 未取到版本(将保持原声明) $miss"
+    }
+}
+
+if (enabled) {
+    gradle.allprojects { p ->
+        if (p.path != targetPath) { return }
+
+        p.afterEvaluate { it -> loadPinned(it) }
+
+        p.configurations.configureEach { c ->
+            c.resolutionStrategy.eachDependency { d ->
+                def key = "${d.requested.group}:${d.requested.name}".toString()
+                def v = pinned[key]
+                if (v) {
+                    d.useVersion(v)
+                    d.because('aligned with yokai version catalog')
+                }
+            }
+        }
+    }
+}
