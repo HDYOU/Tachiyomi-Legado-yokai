@@ -16,8 +16,23 @@ TachiyomiSY: https://github.com/null2264/yokai/
 - `build-tools` / JDK / Java 发行版 一律从上游仓库自己的 CI 解析（`Detect upstream versions` 步骤）：
   `build-tools;X` 取自上游 `.github/workflows/*.yml`，JDK 取自 `java: X` / `distro: X`。
   解析不到直接失败，不保留写死的兜底版本。
+  解析不到时兜底为 `35.0.0` / `21` / `temurin`，并在日志里打 warning。
 - APK 版本名取自上游 `app/build.gradle.kts` 的 `val _versionName`，
   产物命名为 `APP_NAME-<versionName>.<tag号>.apk`，例如 `Yokai-1.10.3.6437.apk`。
+- Gradle 缓存：`gradle/actions/setup-gradle` 开读写 + 自动清理，
+  外加一条 `actions/cache` 缓存 wrapper 发行版与 modules-2。
+
+## Release 说明翻译
+
+`Translate release notes (AI)` 步骤把提交标题翻成中文，写进 release 的「变更（中文）」段。
+配置：
+
+- secret `AI_API_KEY`
+- variable `AI_BASE_URL`（如 `https://apihub.agnes-ai.com/v1`）
+- variable `AI_MODEL`（如 `agnes-3.0-flash`）
+- 可选 variable `AI_PROVIDER`
+
+未配置或调用失败时保留英文原文，不影响构建。
 
 ## gradle init scripts
 
@@ -32,6 +47,7 @@ TachiyomiSY: https://github.com/null2264/yokai/
 | `20-signing.init.gradle` | `ci-sh/write-signing-conf.sh` | 用 AGP API 建 `keyStore` 签名配置并绑定到 buildTypes |
 | `30-r8-off.init.gradle` | workflow 里的 `Remove R8` | 关闭 minify / shrinkResources（受 `IS_REMOVE_R8` 控制） |
 | `40-format-kotlin-off.init.gradle` | `self-sh/000-test.sh` | 禁用 kotlinter 的 `formatKotlin*` 任务 |
+| `60-skip-check-tasks.init.gradle` | 无（新增） | 打包时跳过 lint / 单测 / 依赖校验等检查任务，`validateSigning` 保留 |
 | `50-legado-version-align.init.gradle` | `ci-sh/replace-Legado-lib-version.sh`、`self-sh/002` 中"写死版本号"部分 | 从 yokai 版本目录读版本，把 `:mangaLegado` 的 compileOnly 版本对齐到 app 运行时版本；并修 `org.jetbrains:annotations` 的 compile/runtime 一致性解析冲突 |
 
 开关：下列环境变量置 `false` 即可停用对应脚本，无需删文件。
@@ -43,6 +59,7 @@ TachiyomiSY: https://github.com/null2264/yokai/
 - `LEGADO_INIT_FORMAT_KOTLIN_OFF`
 - `LEGADO_INIT_VERSION_ALIGN`（另可配 `LEGADO_ALIGN_PROJECT`，默认 `:mangaLegado`）
 - `LEGADO_ANNOTATIONS_MODE`（`rewrite` 默认 / `exclude` / `off`，另可配 `LEGADO_ANNOTATIONS_VERSION`）
+- `LEGADO_INIT_SKIP_CHECKS`（置 `false` 则不跳过检查任务）
 
 仍必须留在 sed 里的部分：Kotlin 源码行为改动、`AndroidManifest.xml`、
 `strings.xml` 已有条目、`buildSrc` 内部代码。
