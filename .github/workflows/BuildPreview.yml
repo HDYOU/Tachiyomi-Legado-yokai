@@ -531,6 +531,10 @@ jobs:
           base = (os.environ.get("AI_BASE_URL") or "").strip() or "https://api.openai.com/v1"
           model = (os.environ.get("AI_MODEL") or "").strip()
           raw = os.environ.get("COMMIT_LOGS", "")
+          UA = (
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+          )
 
           lines = [l for l in raw.splitlines() if l.strip().startswith("-")]
           if not key or not model or not lines:
@@ -558,14 +562,29 @@ jobs:
           req = urllib.request.Request(
               base.rstrip("/") + "/chat/completions",
               data=json.dumps(payload).encode(),
-              headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+              headers={
+                  "Content-Type": "application/json",
+                  "Authorization": f"Bearer {key}",
+                  # index-translate.bilibili.com 的 WAF 会拦 urllib 默认 UA(Python-urllib/3.x)，
+                  # 直接回 412 Precondition Failed + 一张 HTML 风控页；换成浏览器 UA 才放行。
+                  "User-Agent": UA,
+                  "Accept": "application/json",
+              },
               method="POST",
           )
           try:
               with urllib.request.urlopen(req, timeout=120) as resp:
                   out = json.loads(resp.read().decode())["choices"][0]["message"]["content"]
+          except urllib.error.HTTPError as e:
+              # 把响应体打出来：412 时它是 HTML 风控页，只看 HTTP 码会误判成"接口挂了"
+              try:
+                  body = e.read()[:300].decode("utf-8", "replace").replace("\n", " ")
+              except Exception:
+                  body = "(无法读取响应体)"
+              print(f"::warning::翻译请求失败：HTTP {e.code} {e.reason} | {body}")
+              sys.exit(0)
           except Exception as e:
-              print(f"::warning::翻译请求失败：{e}")
+              print(f"::warning::翻译请求失败：{type(e).__name__}: {e}")
               sys.exit(0)
 
           zh = [l.strip() for l in out.splitlines() if l.strip()]
