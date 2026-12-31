@@ -24,7 +24,7 @@ TachiyomiSY: https://github.com/null2264/yokai/
 | `20-signing.init.gradle` | `ci-sh/write-signing-conf.sh` | 用 AGP API 建 `keyStore` 签名配置并绑定到 buildTypes |
 | `30-r8-off.init.gradle` | workflow 里的 `Remove R8` | 关闭 minify / shrinkResources（受 `IS_REMOVE_R8` 控制） |
 | `40-format-kotlin-off.init.gradle` | `self-sh/000-test.sh` | 禁用 kotlinter 的 `formatKotlin*` 任务 |
-| `50-legado-version-align.init.gradle` | `ci-sh/replace-Legado-lib-version.sh`、`self-sh/002` 中"写死版本号"部分 | 从 yokai 版本目录读版本，把 `:mangaLegado` 的 compileOnly 版本对齐到 app 运行时版本 |
+| `50-legado-version-align.init.gradle` | `ci-sh/replace-Legado-lib-version.sh`、`self-sh/002` 中"写死版本号"部分 | 从 yokai 版本目录读版本，把 `:mangaLegado` 的 compileOnly 版本对齐到 app 运行时版本；并修 `org.jetbrains:annotations` 的 compile/runtime 一致性解析冲突 |
 
 开关：下列环境变量置 `false` 即可停用对应脚本，无需删文件。
 
@@ -34,6 +34,7 @@ TachiyomiSY: https://github.com/null2264/yokai/
 - `IS_REMOVE_R8`（`true` 才生效）
 - `LEGADO_INIT_FORMAT_KOTLIN_OFF`
 - `LEGADO_INIT_VERSION_ALIGN`（另可配 `LEGADO_ALIGN_PROJECT`，默认 `:mangaLegado`）
+- `LEGADO_ANNOTATIONS_MODE`（`rewrite` 默认 / `exclude` / `off`，另可配 `LEGADO_ANNOTATIONS_VERSION`）
 
 仍必须留在 sed 里的部分：Kotlin 源码行为改动、`AndroidManifest.xml`、
 `strings.xml` 已有条目、`buildSrc` 内部代码。
