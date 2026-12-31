@@ -16,13 +16,15 @@ on:
       - main
     paths-ignore:
       - '**.md'
-      - '.github/**'
-      - '!.github/workflows/BuildPreview.yml'
+      # 不再忽略 .github/**: 改工作流本身也要能触发一次构建来验证
+      # (原来那条 '!.github/workflows/BuildPreview.yml' 在 paths-ignore 里是无效写法,
+      #  GitHub 的 paths-ignore 不支持取反, 实际效果是"只改 workflow 不会构建")
 
-      # only one run
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true  # true false
+# 并行限制已取消: 不再有 concurrency 段, 多次 push 各自并行跑, 互不取消.
+# 想恢复"不取消旧构建、但同一组串行排队"时加回:
+#   concurrency:
+#     group: ${{ github.workflow }}-${{ github.ref }}
+#     cancel-in-progress: false
 
 # 显式声明 GITHUB_TOKEN 权限：一旦写了 permissions，未列出的权限一律降为 none
 permissions:
@@ -296,7 +298,12 @@ jobs:
         with:
           # 明确开启读写，且自动清理过期的 Gradle Home 缓存
           cache-read-only: false
-          gradle-home-cache-cleanup: true
+          # 不要再开 gradle-home-cache-cleanup: true。
+          # 它会在 post 步骤生成一个 dummy 工程跑清理 init 脚本，读
+          # `removeUnusedEntriesOlderThan` —— 该属性在 Gradle 8.x 是 write-only，
+          # 一 get 就抛 "Cannot get the value of write-only property"，
+          # 直接把整个 job 判红（本仓库 Gradle 8.14.4 实测必崩）。
+          gradle-home-cache-cleanup: false
 
       # setup-gradle 已经缓存了 modules-*/files-* 与 build-cache，
       # 这里额外把 wrapper 发行版和依赖元数据单独缓一份：
