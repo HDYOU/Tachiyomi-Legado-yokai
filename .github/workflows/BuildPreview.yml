@@ -434,7 +434,8 @@ jobs:
           # --exclude-task checkStandardReleaseDuplicateClasses \
           # --exclude-task checkStandardReleaseAarMetadata  \
           # --warning-mode all  \
-          ./gradlew assembleStandardNightly -x test  --build-cache --parallel --no-daemon
+          ./gradlew assembleStandardNightly -x test --build-cache --parallel --no-daemon \
+            --console=plain --info --stacktrace --profile
 
       # - name: Set Sign Key
       #   run: |
@@ -451,17 +452,32 @@ jobs:
       #     keyStorePassword: ${{ env.KEY_STORE_PASSWORD }}
       #     keyPassword: ${{ env.KEY_PASSWORD }}
       
+      - name: Upload gradle profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-profile-${{ github.run_number }}
+          path: |
+            build/reports/profile
+            app/build/reports
+          if-no-files-found: warn
+          retention-days: 3
+
       - name: Clean up build artifacts
         run: |
           set -e
 
-          # 产物名带上游版本号: APP_NAME-<上游 _versionName>.<tag 号>.apk
-          # 例: Yokai-1.10.3.6437.apk（旧的是 Yokai-r6437.apk，看不出是什么版本）
-          tag_num="${run_number#r}"
+          # 产物名带上游版本号与 tag 号（见下方 suffix 计算）
+          # 产物名: APP_NAME-<上游 _versionName>-r<tag 号>.apk
+          # 例: Yokai-1.10.3-r6437.apk（tag 号本身不带 r 时补上，保证形态一致）
+          case "$run_number" in
+            r*) tag_part="$run_number" ;;
+            *)  tag_part="r${run_number}" ;;
+          esac
           if [ -n "$UPSTREAM_VERSION_NAME" ]; then
-            suffix="${UPSTREAM_VERSION_NAME}.${tag_num}"
+            suffix="${UPSTREAM_VERSION_NAME}-${tag_part}"
           else
-            suffix="${tag_num}"
+            suffix="${tag_part}"
           fi
           echo "APK_SUFFIX=$suffix" >> $GITHUB_ENV
           echo "apk suffix: $suffix"

@@ -18,7 +18,8 @@ TachiyomiSY: https://github.com/null2264/yokai/
   解析不到直接失败，不保留写死的兜底版本。
   解析不到时兜底为 `35.0.0` / `21` / `temurin`，并在日志里打 warning。
 - APK 版本名取自上游 `app/build.gradle.kts` 的 `val _versionName`，
-  产物命名为 `APP_NAME-<versionName>.<tag号>.apk`，例如 `Yokai-1.10.3.6437.apk`。
+  产物命名为 `APP_NAME-<versionName>-r<tag号>.apk`，例如 `Yokai-1.10.3-r6437.apk`
+  （tag 号来自上游最新 release 标签；解析不到上游版本时退化为 `Yokai-r6437.apk`）。
 - Gradle 缓存：`gradle/actions/setup-gradle` 开读写 + 自动清理，
   外加一条 `actions/cache` 缓存 wrapper 发行版与 modules-2。
 
@@ -28,8 +29,8 @@ TachiyomiSY: https://github.com/null2264/yokai/
 配置：
 
 - secret `AI_API_KEY`
-- variable `AI_BASE_URL`（如 `https://apihub.agnes-ai.com/v1`）
-- variable `AI_MODEL`（如 `agnes-3.0-flash`）
+- variable `AI_BASE_URL`（当前：`https://index-translate.bilibili.com/v1`）
+- variable `AI_MODEL`（当前：`Index-Translate-2B`）
 - 可选 variable `AI_PROVIDER`
 
 未配置或调用失败时保留英文原文，不影响构建。
@@ -48,6 +49,7 @@ TachiyomiSY: https://github.com/null2264/yokai/
 | `30-r8-off.init.gradle` | workflow 里的 `Remove R8` | 关闭 minify / shrinkResources（受 `IS_REMOVE_R8` 控制） |
 | `40-format-kotlin-off.init.gradle` | `self-sh/000-test.sh` | 禁用 kotlinter 的 `formatKotlin*` 任务 |
 | `60-skip-check-tasks.init.gradle` | 无（新增） | 打包时跳过 lint / 单测 / 依赖校验等检查任务，`validateSigning` 保留 |
+| `70-task-timing.init.gradle` | 无（新增） | 把每个任务的耗时打进 CI 日志（`[task-time] :app:xxx 1234ms`），失败任务必打 |
 | `50-legado-version-align.init.gradle` | `ci-sh/replace-Legado-lib-version.sh`、`self-sh/002` 中"写死版本号"部分 | 从 yokai 版本目录读版本，把 `:mangaLegado` 的 compileOnly 版本对齐到 app 运行时版本；并修 `org.jetbrains:annotations` 的 compile/runtime 一致性解析冲突 |
 
 开关：下列环境变量置 `false` 即可停用对应脚本，无需删文件。
@@ -77,3 +79,12 @@ TachiyomiSY: https://github.com/null2264/yokai/
 | `ci-sh/remove-gms.sh` / `remove-firebase.sh` | 保留（必须改上游源码与清单）；"依赖不许进图"已由 `00-exclude-google` 兜底（实测已排除 gms / firebase / com.google.gms 三个组） |
 
 `data/legacy/` 下的脚本只作历史参考，工作流不再调用。
+
+
+## 构建日志与耗时
+
+`Build app` 用 `--console=plain --info --stacktrace --profile` 跑：
+
+- `--info`：完整任务生命周期日志（含依赖解析、缓存命中、每个任务开始/结束）
+- `70-task-timing.init.gradle`：把耗时 ≥50ms 的任务直接打成 `[task-time] :app:xxx 1234ms`，失败任务无论多快都打，末尾再打一行 `[task-time] build OK/FAILED`
+- `--profile`：生成 `build/reports/profile` HTML 报告（含任务耗时排序），由 `Upload gradle profile` 步骤上传成 artifact，保留 3 天
