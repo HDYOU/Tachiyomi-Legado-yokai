@@ -580,6 +580,38 @@ jobs:
             { echo "RELEASE_NOTES_ZH<<__EOF__"; echo "（AI 翻译未启用或失败，见下方英文提交列表）"; echo "__EOF__"; } >> $GITHUB_ENV
           fi
 
+      # 同一个 tag 会被多次 run 复用（tag 号来自上游最新 release），
+      # softprops/action-gh-release 只会覆盖同名文件，不会删掉上一轮用旧命名留下的附件，
+      # 结果就是 release 里同时挂着 Yokai-1.10.3.6437.apk 和 Yokai-1.10.3-r6437.apk。
+      # 这里在创建/更新 release 之前，把该 tag 下"不属于本次命名"的 .apk 资产删掉，
+      # 保证 release 里只剩本次的 5 个文件名；同名的直接由上传覆盖。
+      - name: Clean previous release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ env.run_number }}
+          SUFFIX: ${{ env.APK_SUFFIX }}
+        run: |
+          set -e
+          api="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}"
+          rel=$(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/releases/tags/$TAG")
+          rel_id=$(printf '%s' "$rel" | python3 -c "import sys,json;print(json.load(sys.stdin).get('id',''))" 2>/dev/null || true)
+          if [ -z "$rel_id" ]; then
+            echo "tag $TAG 还没有 release，跳过清理"
+            exit 0
+          fi
+          echo "release $TAG id=$rel_id，清理已有 apk 资产："
+          # 只删"不是本次命名"的 apk：同 tag 同版本时一个都不删（靠上传覆盖），
+          # 命名规则变了（比如 1.10.3.6437 -> 1.10.3-r6437）才清掉旧名，
+          # 这样即使本次构建失败，release 里也不会变成空壳。
+          printf '%s' "$rel" | python3 -c "import os,sys,json;s=os.environ.get('SUFFIX','');d=json.load(sys.stdin);[print(a['id'],a['name']) for a in d.get('assets',[]) if a['name'].lower().endswith('.apk') and not (s and a['name'].endswith('-'+s+'.apk'))]" | while read -r aid name; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
+                -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/releases/assets/$aid")
+              echo "  delete $name -> $code"
+              if [ "$code" != "204" ]; then echo "::warning::删除 $name 失败($code)"; fi
+          done
+          echo "清理完成"
+
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
