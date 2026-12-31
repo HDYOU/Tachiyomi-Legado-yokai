@@ -83,13 +83,24 @@ jobs:
           lscpu
 
       - name: Get Runner number
+        env:
+          GH_API_TOKEN: ${{ secrets.MY_TOKEN }}
         run: |
           repo="${{ env.API_REPO }}"
-          # result=$(curl -H "Authorization: Bearer ${{ secrets.MY_TOKEN }}" -s https://api.github.com/repos/$repo/releases/latest )
-          result=$(curl -s https://api.github.com/repos/$repo/releases/latest )
-          #echo "$result"
-          echo $result | grep "tag_name"
-          tag_name=$(echo $result | grep "tag_name" | awk -F "tag_name" '{ print $2 }' | awk -F\" '{ print $3 }')
+          # 匿名请求会被 GitHub 的 60 次/小时 限流，限流时 releases/latest 返回 403/404，
+          # 下面 grep 失败会直接把整步判红（曾出现 run 52886735538 在 9 秒内失败）。
+          # 先匿名取，取不到再用 MY_TOKEN，最后兜底用本次 run 号。
+          api="https://api.github.com/repos/$repo/releases/latest"
+          result=$(curl -sS "$api" || true)
+          tag_name=$(printf '%s' "$result" | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -e 's/.*"\([^"]*\)"$/\1/' || true)
+          if [ -z "$tag_name" ] && [ -n "$GH_API_TOKEN" ]; then
+            result=$(curl -sS -H "Authorization: Bearer $GH_API_TOKEN" "$api" || true)
+            tag_name=$(printf '%s' "$result" | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -e 's/.*"\([^"]*\)"$/\1/' || true)
+          fi
+          if [ -z "$tag_name" ]; then
+            echo "::warning::取不到 $repo 的最新 release tag（限流或仓库不存在），回退到 run_number"
+            tag_name="${{ github.run_number }}"
+          fi
           echo "tag_name: $tag_name"
           echo "run_number=$tag_name" >> $GITHUB_ENV
 
